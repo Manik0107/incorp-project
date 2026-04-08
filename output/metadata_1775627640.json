@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "document_type": "unknown",
+  "document_id": null,
+  "personal_details": {
+    "full_name": "Manik Manavendra M\n\nFather",
+    "first_name": "Manik",
+    "last_name": "Father",
+    "father_name": null,
+    "date_of_birth": "2006-07-01",
+    "gender": null,
+    "nationality": null
+  },
+  "address": {
+    "full_address": null,
+    "city": null,
+    "state": null,
+    "postal_code": null,
+    "country": "India"
+  },
+  "identifiers": {
+    "aadhaar_number": null,
+    "vid_number": null,
+    "enrolment_number": null,
+    "pan_number": null,
+    "passport_number": null,
+    "dl_number": null
+  },
+  "metadata": {
+    "source_type": "pdf",
+    "confidence_score": 0.95,
+    "extraction_time_ms": 86882,
+    "ocr_applied": true,
+    "pages": 1,
+    "blocks_count": 8,
+    "raw_text": "## ELECTION COMMISSION OF INDIA\n\n## NHH3874559\n\ne-EPIC\n\nName: Manik Manavendra M\n\nFather's Name: Muralidharan\n\nDate of Birth / Age:\n\n01-07-2006\n\n1"
+  }
+}

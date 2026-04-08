@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "document_type": "pan",
+  "document_id": "BVIPM6758F",
+  "personal_details": {
+    "full_name": "Manik Manavenddra M\n\nMuralidharan\n\nD",
+    "first_name": "Manik",
+    "last_name": "D",
+    "father_name": null,
+    "date_of_birth": "2006-07-01",
+    "gender": null,
+    "nationality": "Indian"
+  },
+  "address": {
+    "full_address": null,
+    "city": null,
+    "state": null,
+    "postal_code": null,
+    "country": "India"
+  },
+  "identifiers": {
+    "aadhaar_number": null,
+    "vid_number": null,
+    "enrolment_number": null,
+    "pan_number": "BVIPM6758F",
+    "passport_number": null,
+    "dl_number": null
+  },
+  "metadata": {
+    "source_type": "pdf",
+    "engine_used": "local",
+    "confidence_score": 0.95,
+    "extraction_time_ms": 20859,
+    "ocr_applied": true,
+    "pages": 1,
+    "blocks_count": 7,
+    "raw_text": "## INCOME TAX DEPARTMENT\n\n## GOVT OF INDIA\n\nPermanent Account Number Card\n\nBVIPM6758F\n\nMANIK MANAVENDDRA M\n\nMURALIDHARAN\n\nDate of Birth 01/07/2006"
+  }
+}

@@ -1,0 +1,76 @@
+# ===========================
+# Python
+# ===========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.whl
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# ===========================
+# Environment & Secrets
+# ===========================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ===========================
+# Testing & Coverage
+# ===========================
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.log
+
+# ===========================
+# IDEs & Editors
+# ===========================
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ===========================
+# Docker
+# ===========================
+*.dockerignore
+
+# ===========================
+# Data & Model Artifacts
+# ===========================
+*.pdf
+*.docx
+*.csv
+uploads/
+outputs/
+data/
+models/
+*.pt
+*.bin
+*.onnx
+
+# ===========================
+# Misc
+# ===========================
+*.tmp
+*.bak
+*.orig
+uv.lock
