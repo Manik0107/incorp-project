@@ -52,8 +52,12 @@ def clean_text(text: str) -> str:
 
 
 def normalize_dob(day: str, month: str, year: str) -> str:
-    """Convert DD/MM/YYYY → YYYY-MM-DD."""
-    return f"{year}-{month.zfill(2)}-{day.zfill(2)}"
+    """Convert DD/MM/YYYY → YYYY-MM-DD. Handle US MM/DD/YYYY gracefully."""
+    d, m = int(day), int(month)
+    if m > 12 and d <= 12:
+        # Swap day and month if it was MM/DD/YYYY
+        day, month = month, day
+    return f"{year}-{str(month).zfill(2)}-{str(day).zfill(2)}"
 
 
 def extract_identifiers(text: str) -> Dict[str, Optional[str]]:
@@ -281,23 +285,29 @@ def extract_address(text: str) -> Dict[str, Optional[str]]:
                 break
 
     if addr_lines:
-        address["full_address"] = ", ".join(addr_lines)
+        address["full_address"] = ", ".join(addr_lines[:6]) # Cap to prevent huge bloat
     else:
         # Fallback: scan all lines for structured address segments
         lines = text.split("\n")
         capturing = False
+        captured_count = 0
         for line in lines:
+            if captured_count > 5:
+                break
             line = line.strip()
             if not capturing and re.search(
-                r"\b(?:House|Road|Street|Nagar|Flat|Plot|Colony|Lane|Apartment)\b",
+                r"\b(?:House|Road|Street|Nagar|Flat|Plot|Colony|Lane|Apartment|Avenue|Blvd)\b",
                 line, re.IGNORECASE
             ):
                 capturing = True
             if capturing and line:
+                if len(line.split()) > 15: # Skip excessively long paragraphs
+                    continue
                 ascii_ratio = sum(1 for c in line if ord(c) < 128) / max(len(line), 1)
                 if ascii_ratio >= 0.65:
                     addr_lines.append(line.rstrip(","))
-                if re.search(r"\b\d{6}\b", line):
+                    captured_count += 1
+                if re.search(r"\b\d{5,6}\b", line):
                     break
         if addr_lines:
             address["full_address"] = ", ".join(addr_lines)

@@ -197,22 +197,22 @@ def extract_expiry_date(text: str) -> Tuple[Optional[str], float, Optional[str]]
 # ─── Name Extraction ─────────────────────────────────────────────────────────
 
 NAME_PATTERNS = [
+    # Aadhaar: name on line immediately after "To" block (most reliable for ID docs)
+    (r"^To[ \t]*\n+[ \t]*([A-Z][a-zA-Z\. ]{3,40})(?:\s*\n|$)", 0.92),
     # Lease/legal: "between [Name]" or "between [Name] (hereinafter)"
-    (r"between\s+([A-Z][a-zA-Z\s\.]{5,50?}?)(?:\s*\(here|\s*,\s*(?:the\s+)?(?:tenant|landlord|lessor|lessee|owner|party))", 0.90),
-    # "Tenant: John Doe" or "Landlord: Jane Smith"
-    (r"(?:Tenant|Landlord|Lessor|Lessee|Owner|Customer|Subscriber|Account\s*Holder|Name)\s*[:\-]\s*([A-Z][a-zA-Z\s\.]{3,50})", 0.88),
+    (r"between[ \t]+([A-Z][a-zA-Z\. ]{5,50}?)(?:[ \t]*\(here|[ \t]*,[ \t]*(?:the[ \t]+)?(?:tenant|landlord|lessor|lessee|owner|party))", 0.90),
+    # "Tenant: John Doe", "Customer Name: Jane Smith"
+    (r"(?:Tenant|Landlord|Lessor|Lessee|Owner|Customer|Subscriber|Account[ \t]*Holder|Name).*?[:\-][ \t]*([A-Z][a-zA-Z\. ]{3,50})(?:\n|$)", 0.88),
     # "THIS AGREEMENT made by [Name]"
-    (r"(?:made\s+by|executed\s+by|signed\s+by)\s+([A-Z][a-zA-Z\s\.]{4,50})", 0.82),
-    # Aadhaar: after "To\n"
-    (r"^To\s*\n\s*([A-Z][a-zA-Z\s\.]{3,40})\s*\n", 0.90),
-    # PAN bilingual label
-    (r"(?:[^\n]*/)?\\s*Name\s+([A-Z][A-Z\s]{4,40})", 0.85),
+    (r"(?:made[ \t]+by|executed[ \t]+by|signed[ \t]+by)[ \t]+([A-Z][a-zA-Z\. ]{4,50})(?:\n|$)", 0.82),
+    # PAN bilingual label e.g. "/ Name MANIK MANAVENDDRA M"
+    (r"(?:[^\n]*/)?[ \t]*Name[ \t]+([A-Z][A-Za-z\. ]{4,40})(?:\n|$)", 0.85),
     # "Mr./Mrs./Ms./Dr. Name"
-    (r"\b(?:Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.)\s+([A-Z][a-zA-Z\s\.]{3,40})", 0.80),
+    (r"\b(?:Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.)[ \t]+([A-Z][a-zA-Z\. ]{3,40})(?:\n|$|[,\(])", 0.80),
     # "I, [Name], resident of..."
-    (r"\bI[,\s]+([A-Z][a-zA-Z\s\.]{4,40?})\s*,\s*(?:resident|aged|son|daughter|w/o|s/o|d/o)", 0.87),
-    # "S/o, D/o, W/o" — common in Indian legal docs
-    (r"(?:son|daughter|wife)\s+of\s+([A-Z][a-zA-Z\s\.]{3,40})", 0.75),
+    (r"\bI[,\s]+([A-Z][a-zA-Z\. ]{4,40}?)[ \t]*,\s*(?:resident|aged|son|daughter|w/o|s/o|d/o)", 0.87),
+    # "Son of / Daughter of / Wife of" — common in Indian legal docs
+    (r"(?:son|daughter|wife)[ \t]+of[ \t]+([A-Z][a-zA-Z\. ]{3,40})(?:\n|$)", 0.75),
 ]
 
 
@@ -284,15 +284,62 @@ def extract_address(text: str) -> Tuple[Optional[Dict], float, Optional[str]]:
         addr["country"] = "United States"
         found_count += 1
 
-    # Street — look for house/flat/plot/no. patterns
-    street_m = re.search(
-        r"(?:(?:#|No\.?|Plot|Flat|House|Door)\s*[\d\-\/A-Za-z]+[,\s]+)?[\d\-\/A-Za-z\s]+(?:Street|St\.|Road|Rd\.|Avenue|Ave|Lane|Ln\.|Nagar|Colony|Marg|Layout)[,\s]*",
-        text, re.IGNORECASE
-    )
-    if street_m:
-        addr["street"] = street_m.group(0).strip().rstrip(",")
-        source_parts.append(street_m.group(0)[:60])
-        found_count += 1
+    # Improved Street Address Extraction
+    # Strategy 1: Find lines immediately leading up to the PIN code
+    if pin_m:
+        # Find start of block (double newline or 150 chars back)
+        window_start = max(0, pin_m.start() - 150)
+        block_start = text.rfind('\n\n', window_start, pin_m.start())
+        if block_start == -1:
+            block_start = window_start
+        
+        chunk = text[block_start:pin_m.start()].strip()
+        
+        # Keep non-label lines
+        street_parts = []
+        for ln in chunk.split("\n"):
+            ln = ln.strip()
+            if not ln:
+                continue
+            # Skip lines that look like a different field entirely
+            if re.match(r"^(?:name|mobile|phone|email|date|account)\s*[:\-]", ln, re.IGNORECASE):
+                continue
+            street_parts.append(ln)
+            
+        street_candidate = ", ".join(street_parts)
+        # Strip out explicit "Address:" prefixes
+        street_candidate = re.sub(r"^(?:(?:Permanent|Service|Property|Billing)?\s*Address)\s*[:\-]?\s*", "", street_candidate, flags=re.IGNORECASE)
+        # Remove city/state mentions from the street candidate to keep it lean
+        if addr["city"]:
+            street_candidate = re.sub(rf"(,\s*)?\b{addr['city']}\b(,\s*)?", ", ", street_candidate, flags=re.IGNORECASE)
+        if addr["state"]:
+            street_candidate = re.sub(rf"(,\s*)?\b{addr['state']}\b(,\s*)?", ", ", street_candidate, flags=re.IGNORECASE)
+        
+        # Clean up dangling commas and spaces
+        street_candidate = re.sub(r'[, \-\.]+$', '', street_candidate)
+        street_candidate = re.sub(r'^[, \-\.]+', '', street_candidate)
+        # Replace multiple commas with single comma
+        street_candidate = re.sub(r',\s*,', ',', street_candidate).strip()
+
+        if len(street_candidate) >= 5 and not re.fullmatch(r"[\d\/\-\s]+", street_candidate):
+            addr["street"] = street_candidate
+            source_parts.append(street_candidate[:60])
+            found_count += 2
+
+    # Strategy 2: Fallback explicitly to house/flat/address patterns
+    if not addr["street"]:
+        street_m = re.search(
+            r"(?:(?:#|No\.?|Plot|Flat|House|Door)\s*[\d\-\/A-Za-z]+[,\s]+)[\d\-\/A-Za-z\s]+(?:Street|St\.|Road|Rd\.|Avenue|Ave|Lane|Ln\.|Nagar|Colony|Marg|Layout|Building|Complex)[,\s]*",
+            text, re.IGNORECASE
+        )
+        if street_m:
+            candidate = street_m.group(0).strip().rstrip(",")
+            if (len(candidate) >= 10
+                    and not re.match(r"^#+", candidate)
+                    and not re.fullmatch(r"[\d\/\-\s]+", candidate)):
+                addr["street"] = candidate
+                source_parts.append(candidate[:60])
+                found_count += 1
 
     if found_count == 0:
         return None, 0.0, None
@@ -332,7 +379,8 @@ def extract_monetary_amounts(text: str) -> Tuple[List[Dict], float, Optional[str
     """
     amounts = []
     sources = []
-    combined_pattern = r"(?:₹|Rs\.?|INR|\$|USD|£|GBP)\s*([\d,]+(?:\.\d{1,2})?)"
+    # Improved regex: allows missing space after currency symbol, allows inline if preceded by certain punctuation or common OCR artifacts (like 'n' instead of ₹)
+    combined_pattern = r"(?:(?<=\s)|(?<=^)|(?<=[\(\[A-Za-z]))(?:₹|Rs\.?|INR|\$|USD|£|GBP|n)[ \t]*([\d,]{2,}(?:\.\d{1,2})?|\d(?:\.\d{1,2})?)"
 
     for m in re.finditer(combined_pattern, text, re.IGNORECASE):
         raw_amount = m.group(1).replace(",", "")

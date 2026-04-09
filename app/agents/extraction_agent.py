@@ -25,6 +25,58 @@ from app.schema.models import (
     Identifiers,
     Metadata,
 )
+import os
+import json
+import re
+from json_repair import repair_json
+from agno.models.openrouter import OpenRouter
+
+
+# ─── LLM Prompt for intelligent extraction ────────────────────────────────────
+
+EXTRACTION_LLM_PROMPT = """
+You are an expert document analysis AI. You will receive OCR text from a document.
+
+Your task is to:
+1. Identify the document type: "lease agreement", "rental agreement", "water bill", or "others".
+   - If it's a utility bill or sewage/wastewater bill, classify as "water bill".
+   - If it's a lease or rental contract, classify as "rental agreement".
+2. Extract personal details, address, and any identifiers found.
+3. Return ONLY a valid JSON object — no explanation, no markdown, no code fences.
+
+OUTPUT JSON SCHEMA:
+{
+  "document_type": "<lease agreement | rental agreement | water bill | others>",
+  "document_id": "<primary ID/account number found>",
+  "personal_details": {
+    "full_name": "<full name of the primary party>",
+    "first_name": "<first name>",
+    "last_name": "<last name>",
+    "father_name": "<father's name if present>",
+    "date_of_birth": "<YYYY-MM-DD if present>",
+    "gender": "<male | female | other | null>",
+    "nationality": "<e.g. Indian>"
+  },
+  "address": {
+    "full_address": "<complete address text>",
+    "city": "<city>",
+    "state": "<state>",
+    "postal_code": "<postal code>",
+    "country": "<country>"
+  },
+  "identifiers": {
+    "aadhaar_number": "<if present>",
+    "pan_number": "<if present>",
+    "passport_number": "<if present>",
+    "dl_number": "<if present>"
+  }
+}
+
+RULES:
+- Set fields to null if not found.
+- Do NOT hallucinate data.
+- Standardize dates to YYYY-MM-DD.
+"""
 
 
 # ─── Tool: Local extraction (Docling) ────────────────────────────────────────
@@ -67,23 +119,21 @@ def build_schema(
     personal = parsed.get("personal_details", {})
     address = parsed.get("address", {})
 
-    # Determine document type from identifiers
-    if identifiers.get("aadhaar_number"):
-        document_type = "aadhaar"
-        document_id = identifiers["aadhaar_number"]
-    elif identifiers.get("pan_number"):
-        document_type = "pan"
-        document_id = identifiers["pan_number"]
-    elif identifiers.get("passport_number"):
-        document_type = "passport"
-        document_id = identifiers["passport_number"]
-    elif identifiers.get("dl_number"):
-        document_type = "driving_license"
-        document_id = identifiers["dl_number"]
+    # Determine document type from LLM if available, otherwise fallback
+    raw_type = str(parsed.get("document_type", "others")).lower().strip()
+    
+    if "water" in raw_type or "utility" in raw_type:
+        document_type = "water bill"
+    elif "lease" in raw_type or "rental" in raw_type or "rent" in raw_type:
+        document_type = "rental agreement"
+    elif raw_type in ("lease agreement", "rental agreement", "water bill", "others"):
+        document_type = raw_type
     else:
-        # Fallback: use document_type from LLM if available
-        document_type = parsed.get("document_type", "unknown")
-        document_id = parsed.get("document_id")
+        document_type = "others"
+    
+    document_id = parsed.get("document_id")
+    if not document_id:
+        document_id = identifiers.get("aadhaar_number") or identifiers.get("pan_number") or identifiers.get("passport_number") or identifiers.get("dl_number")
 
     payload = DocumentExtractionSchema(
         schema_version="1.0",
@@ -181,6 +231,15 @@ class ExtractionAgent:
             llm_fields = extract_result.get("llm_fields", {})
             parsed = _map_llm_fields_to_parsed(llm_fields)
 
+        elif engine_type == "llm":
+            # ── LLM INTELLIGENT PATH ────────────────────────────────────────
+            # Step 1: Docling OCR (already high priority in our stack)
+            extract_result = docling_extract(file_path)
+            full_text = extract_result.get("full_text", "")
+            
+            # Step 2: Intelligent LLM mapping over the OCR text
+            parsed = self._run_llm_intelligent(full_text)
+
         else:
             # ── LOCAL PATH ──────────────────────────────────────────────────
             # Step 1: Docling OCR + layout extraction
@@ -199,3 +258,35 @@ class ExtractionAgent:
             parsed=parsed,
             engine_type=engine_type,
         )
+
+    def _run_llm_intelligent(self, full_text: str) -> dict:
+        """Uses OpenRouter LLM to intelligently map text to schema."""
+        api_key = os.getenv("OPENROUTER_API_KEY")
+        if not api_key:
+            return {}
+
+        model_id = os.getenv("OPENROUTER_MODEL", "nvidia/nemotron-3-super-120b-a12b:free")
+        
+        agent = Agent(
+            model=OpenRouter(id=model_id, api_key=api_key),
+            description="Intelligent Document Extractor.",
+            # We skip output_schema here to use repair_json safely
+        )
+        
+        prompt = f"{EXTRACTION_LLM_PROMPT}\n\n### OCR TEXT ###\n{full_text}"
+        response = agent.run(prompt)
+        content = response.content
+
+        if isinstance(content, str):
+            # Clean up potential markdown fences
+            raw = re.sub(r"^```(?:json)?\s*", "", content.strip())
+            raw = re.sub(r"\s*```$", "", raw)
+            try:
+                # Use repair_json to handle common LLM output issues
+                return repair_json(raw, return_objects=True)
+            except:
+                return {}
+        elif isinstance(content, dict):
+            return content
+        
+        return {}

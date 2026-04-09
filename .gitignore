@@ -74,3 +74,6 @@ models/
 *.bak
 *.orig
 uv.lock
+create_synthetic_docs.py
+output/
+documents/

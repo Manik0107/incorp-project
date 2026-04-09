@@ -31,7 +31,7 @@ class Identifiers(BaseModel):
 
 class Metadata(BaseModel):
     source_type: Literal["pdf", "image"]
-    engine_used: Literal["local", "google"] = "local"  # Which OCR engine was used
+    engine_used: Literal["local", "google", "llm"] = "local"  # Which OCR engine was used
     confidence_score: float = 0.0
     extraction_time_ms: int = 0
     ocr_applied: bool = False
@@ -44,7 +44,7 @@ class DocumentExtractionSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: str = Field(default="1.0", description="Schema version for forward compatibility")
-    document_type: Literal["aadhaar", "pan", "passport", "driving_license", "unknown"]
+    document_type: Literal["lease agreement", "rental agreement", "water bill", "others"]
     document_id: Optional[str] = None
 
     personal_details: PersonalDetails
